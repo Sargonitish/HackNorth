@@ -5,13 +5,14 @@ object IndiaDltAnalyzer {
     private val DLT_HEADER_RE = Regex("""^([A-Z]{2})-([A-Z0-9]{4,8})-([PSTG])$""", RegexOption.IGNORE_CASE)
     private val LEGACY_DLT_RE = Regex("""^([A-Z]{2})-([A-Z0-9]{4,8})$""", RegexOption.IGNORE_CASE)
     private val MOBILE_SENDER_RE = Regex("""^(?:\+?91)?[6-9]\d{9}$""")
+    private val FREE_WEBMAIL_RE = Regex("""@(?:gmail\.com|yahoo\.com|outlook\.com|hotmail\.com|proton\.me)\b""", RegexOption.IGNORE_CASE)
 
     private val BANK_GOV_CLAIM_RE = Regex(
-        """\b(sbi|hdfc|icici|axis|kotak|rbi|npci|aadhaar|pan|kyc|income\s*tax|challan|electricity|epfo|bank\s+account)\b""",
+        """\b(sbi|hdfc|icici|axis|kotak|rbi|npci|aadhaar|pan|kyc|income\s*tax|trai|challan|electricity|epfo|bank\s+account|credit\s+card)\b""",
         RegexOption.IGNORE_CASE
     )
     private val URGENT_BANK_THREAT_RE = Regex(
-        """\b(kyc|suspended|blocked|deactivated|frozen|expire|disconnect|penalty|arrest|warrant|otp|debited)\b""",
+        """\b(kyc|suspended|blocked|deactivated|frozen|expire|disconnect|disconnected|penalty|arrest|warrant|otp|debited|pending)\b""",
         RegexOption.IGNORE_CASE
     )
     private val UPI_COLLECT_RE = Regex(
@@ -26,11 +27,27 @@ object IndiaDltAnalyzer {
         """\b(account\s+block\s+aagidum|kyc\s+update\s+pannunga|otp\s+sollunga|khata\s+band\s+ho\s+jayega|abhi\s+verify\s+karein|turant\s+link\s+par\s+click)\b""",
         RegexOption.IGNORE_CASE
     )
+    private val TRAI_SIM_RE = Regex(
+        """\b(trai|sim|mobile\s+number)\b.{0,40}\b(disconnect(?:ed)?|deactivat(?:ed)?|blocked)\b""",
+        RegexOption.IGNORE_CASE
+    )
+    private val DIGITAL_ARREST_PARCEL_RE = Regex(
+        """\b(digital\s+arrest|money\s+laundering|cyber\s+crime|parcel\s+(?:has\s+been\s+)?seized|customs\s+(?:clearance|fee)|narcotics)\b""",
+        RegexOption.IGNORE_CASE
+    )
+    private val UTILITY_CHALLAN_RE = Regex(
+        """\b(electricity\s+bill|power\s+will\s+be\s+cut\s+tonight|pending\s+(?:traffic\s+)?e-?challan)\b""",
+        RegexOption.IGNORE_CASE
+    )
+    private val JOB_LOAN_SCAM_RE = Regex(
+        """\b(part-?time\s+job.{0,30}earn|work\s+from\s+home.{0,30}(?:rs|inr|daily)|instant\s+loan\s+approved.{0,30}zero\s+cibil)\b""",
+        RegexOption.IGNORE_CASE
+    )
     private val CALLBACK_10_DIGIT_RE = Regex("""\b(?:call|helpline|contact|whatsapp)\b.{0,20}(?:\+?91[-\s]?)?[6-9]\d{9}\b""", RegexOption.IGNORE_CASE)
 
     data class DltHeaderInfo(
         val isDlt: Boolean,
-        val suffix: Char? // P, S, T, G
+        val suffix: Char?
     )
 
     fun parseHeader(sender: String): DltHeaderInfo {
@@ -57,6 +74,15 @@ object IndiaDltAnalyzer {
         val claimsBankOrGov = BANK_GOV_CLAIM_RE.containsMatchIn(combinedText)
         val hasUrgency = URGENT_BANK_THREAT_RE.containsMatchIn(combinedText)
 
+        if (BANK_GOV_CLAIM_RE.containsMatchIn(sender) && FREE_WEBMAIL_RE.containsMatchIn(sender)) {
+            findings += DltFinding(
+                "BRAND_DISPLAY_SPOOF",
+                "BRAND_IMPERSONATION",
+                65,
+                "Sender claims to be a bank or government agency from a free webmail address."
+            )
+        }
+
         if (claimsBankOrGov && hasUrgency) {
             if (header.suffix == 'P') {
                 findings += DltFinding(
@@ -82,6 +108,19 @@ object IndiaDltAnalyzer {
                 45,
                 "Financial notice asks to call a personal 10-digit number instead of an official 1600/toll-free helpline."
             )
+        }
+
+        if (TRAI_SIM_RE.containsMatchIn(combinedText)) {
+            findings += DltFinding("INDIA_TRAI_SIM_SCAM", "URGENCY_SOCIAL_ENGINEERING", 65, "Fake TRAI/SIM disconnection threat.")
+        }
+        if (DIGITAL_ARREST_PARCEL_RE.containsMatchIn(combinedText)) {
+            findings += DltFinding("INDIA_DIGITAL_ARREST_SCAM", "URGENCY_SOCIAL_ENGINEERING", 75, "Digital arrest or customs parcel seizure scam language.")
+        }
+        if (UTILITY_CHALLAN_RE.containsMatchIn(combinedText)) {
+            findings += DltFinding("INDIA_UTILITY_CHALLAN_SCAM", "URGENCY_SOCIAL_ENGINEERING", 55, "Electricity cut or fake e-challan urgency lure.")
+        }
+        if (JOB_LOAN_SCAM_RE.containsMatchIn(combinedText)) {
+            findings += DltFinding("INDIA_JOB_LOAN_SCAM", "URGENCY_SOCIAL_ENGINEERING", 55, "Suspicious part-time job or zero-CIBIL instant loan lure.")
         }
 
         if (UPI_COLLECT_RE.containsMatchIn(combinedText) || urls.any { it.startsWith("upi://", ignoreCase = true) }) {

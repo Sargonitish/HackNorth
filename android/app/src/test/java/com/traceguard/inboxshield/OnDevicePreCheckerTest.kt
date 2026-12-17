@@ -29,12 +29,12 @@ class OnDevicePreCheckerTest {
     }
 
     @Test
-    fun otpWithoutLinkIsSuspicious() {
+    fun otpFromUnknownMobileIsSuspicious() {
         val norm = MessageNormalizer.normalize(
             RawIncomingMessage(
                 source = MessageSource.SMS,
                 app = "Messages",
-                sender = "AD-ICICIB",
+                sender = "+919876543210",
                 title = "Bank OTP",
                 body = "481920 is your one-time password (OTP). Do not share.",
                 timestampMillis = 1_000L
@@ -43,6 +43,33 @@ class OnDevicePreCheckerTest {
         val result = OnDevicePreChecker.evaluate(norm)
         assertEquals(RiskVerdict.SUSPICIOUS, result.verdict)
         assertTrue("PRE_OTP_DETECTED" in result.matchedRules)
+    }
+
+    @Test
+    fun typosquatAndDisplayNameSpoofAreBlocked() {
+        val typo = MessageNormalizer.normalize(
+            RawIncomingMessage(
+                source = MessageSource.SMS,
+                app = "Messages",
+                sender = "JM-HDFCBK-P",
+                title = "",
+                body = "Verify KYC at https://hdfcbnak.com/kyc",
+                timestampMillis = 1_000L
+            )
+        )
+        assertEquals(RiskVerdict.BLOCKED, OnDevicePreChecker.evaluate(typo).verdict)
+
+        val spoof = MessageNormalizer.normalize(
+            RawIncomingMessage(
+                source = MessageSource.EMAIL,
+                app = "Gmail",
+                sender = "HDFC Bank <alerts@gmail.com>",
+                title = "KYC",
+                body = "Account frozen, verify immediately.",
+                timestampMillis = 1_000L
+            )
+        )
+        assertEquals(RiskVerdict.BLOCKED, OnDevicePreChecker.evaluate(spoof).verdict)
     }
 
     @Test

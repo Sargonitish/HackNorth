@@ -69,7 +69,10 @@ object OnDevicePreChecker {
 
         val hasOtp = OTP_CONTEXT_REGEX.containsMatchIn(allInputs) && OTP_CODE_REGEX.containsMatchIn(allInputs)
         val dltHeader = IndiaDltAnalyzer.parseHeader(message.sender)
-        val isGenuineBankOtp = hasOtp && !hasUntrustedUrl && dltHeader.suffix in setOf('T', 'S')
+        val isTrustedAuthenticator = message.app.equals("Authenticator", ignoreCase = true) ||
+            message.sender.contains("Authenticator", ignoreCase = true)
+        val isMobileSender = Regex("""^(?:\+?91)?[6-9]\d{9}$""").matches(message.sender.replace(Regex("[\\s-]"), ""))
+        val isGenuineOtp = hasOtp && !hasUntrustedUrl && (dltHeader.isDlt || isTrustedAuthenticator) && !isMobileSender
 
         if (OTP_THEFT_REGEX.containsMatchIn(allInputs)) {
             score += 70
@@ -79,7 +82,7 @@ object OnDevicePreChecker {
             score += 60
             rules += "PRE_OTP_WITH_UNTRUSTED_LINK"
             reasons += "Verification code message includes an untrusted external link."
-        } else if (hasOtp && !isGenuineBankOtp) {
+        } else if (hasOtp && !isGenuineOtp) {
             score += 25
             rules += "PRE_OTP_DETECTED"
             reasons += "Contains a one-time verification code from an unverified sender; never share it."
@@ -105,7 +108,7 @@ object OnDevicePreChecker {
         }
 
         if (reasons.isEmpty()) {
-            reasons += if (isGenuineBankOtp) {
+            reasons += if (isGenuineOtp) {
                 "Genuine transactional OTP notice with no suspicious links or sharing requests."
             } else {
                 "No suspicious links, OTP theft, or injection patterns detected."

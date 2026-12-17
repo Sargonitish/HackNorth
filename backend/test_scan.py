@@ -62,7 +62,7 @@ def test_scan_suspicious_otp_and_blocked_phishing(scan_client):
             "id": "m3",
             "source": "sms",
             "app": "Messages",
-            "sender": "AD-ICICIB",
+            "sender": "+919876543210",
             "title": "OTP",
             "body": "481920 is your one-time password (OTP).",
             "urls": [],
