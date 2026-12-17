@@ -6,3 +6,11 @@ backend/data/audit.jsonl
 backend/data/llm_cache.json
 node_modules/
 frontend/dist/
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+*.apk
+*.aab
+.idea/
+*.iml

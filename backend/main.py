@@ -1,15 +1,21 @@
 """TraceGuard API. Run: uvicorn main:app --reload"""
 import base64
+from collections import deque
+import hmac
 import json
+import os
+import threading
+import time
 from typing import Literal, Optional
 
 from dotenv import load_dotenv
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
 import agent
 from llm import LLMError
+import scan
 
 load_dotenv()
 
@@ -59,6 +65,43 @@ class RedTeamRequest(BaseModel):
 
 class ApprovalDecision(BaseModel):
     approve: bool
+
+
+class ScanRequest(BaseModel):
+    id: str = Field(min_length=1, max_length=128)
+    source: Literal["sms", "email", "notification"]
+    app: str = Field(default="", max_length=128)
+    sender: str = Field(default="", max_length=256)
+    title: str = Field(default="", max_length=512)
+    body: str = Field(default="", max_length=16000)
+    urls: list[str] = Field(default_factory=list, max_length=50)
+    timestamp: int = 0
+
+
+_SCAN_MAX_BYTES = 65_536
+_RATE_LOCK = threading.Lock()
+_RATE_BUCKETS: dict[str, deque[float]] = {}
+
+
+def _check_rate_limit(client_ip: str) -> None:
+    limit = int(os.getenv("INBOX_SHIELD_RATE_LIMIT", "60"))
+    window = float(os.getenv("INBOX_SHIELD_RATE_WINDOW_SEC", "60"))
+    now = time.monotonic()
+    with _RATE_LOCK:
+        bucket = _RATE_BUCKETS.setdefault(client_ip, deque())
+        while bucket and now - bucket[0] > window:
+            bucket.popleft()
+        if len(bucket) >= limit:
+            raise HTTPException(429, "rate limit exceeded")
+        bucket.append(now)
+
+
+def _require_api_key(x_api_key: Optional[str]) -> None:
+    expected = os.getenv("INBOX_SHIELD_API_KEY", "")
+    if not expected:
+        raise HTTPException(503, "server API key is not configured")
+    if not x_api_key or not hmac.compare_digest(x_api_key, expected):
+        raise HTTPException(401, "invalid or missing API key")
 
 
 def _public(email):
@@ -148,3 +191,50 @@ def benchmarks():
     if not path.exists():
         return {"status": "not_run", "rows": []}
     return json.loads(path.read_text(encoding="utf-8"))
+
+
+@app.post("/v1/scan")
+async def v1_scan(
+    request: Request,
+    x_api_key: Optional[str] = Header(default=None, alias="X-API-Key"),
+):
+    _require_api_key(x_api_key)
+    client_ip = request.client.host if request.client else "unknown"
+    _check_rate_limit(client_ip)
+
+    raw_bytes = await request.body()
+    if len(raw_bytes) > _SCAN_MAX_BYTES:
+        raise HTTPException(413, "request payload too large")
+    try:
+        payload = ScanRequest.model_validate_json(raw_bytes)
+    except Exception as exc:
+        raise HTTPException(422, "invalid scan payload") from exc
+
+    start = time.perf_counter()
+    result = scan.score_incoming_message(
+        msg_id=payload.id,
+        source=payload.source,
+        app=payload.app,
+        sender=payload.sender,
+        title=payload.title,
+        body=payload.body,
+        urls=payload.urls,
+    )
+    latency_ms = round((time.perf_counter() - start) * 1000, 3)
+
+    # Privacy guarantee: never log raw body, title, sender, or URLs.
+    agent._log({
+        "ts": agent._now(),
+        "run_id": f"scan_{payload.id[:16]}",
+        "mode": "inbox_shield",
+        "guard_enabled": True,
+        "tool": "v1_scan",
+        "args": {"source": payload.source},
+        "decision": result["verdict"],
+        "rule": ",".join(result["matched_rules"]) or "SAFE",
+        "reason": "Inbox Shield metadata-only scan record",
+        "taint_trail": [],
+        "latency_ms": latency_ms,
+        "executed": True,
+    })
+    return result

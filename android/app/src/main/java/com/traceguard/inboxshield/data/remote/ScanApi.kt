@@ -1,0 +1,33 @@
+package com.traceguard.inboxshield.data.remote
+
+import retrofit2.http.Body
+import retrofit2.http.Header
+import retrofit2.http.POST
+import retrofit2.http.Url
+
+data class ScanRequestDto(
+    val id: String,
+    val source: String,
+    val app: String,
+    val sender: String,
+    val title: String,
+    val body: String,
+    val urls: List<String>,
+    val timestamp: Long
+)
+
+data class ScanResponseDto(
+    val verdict: String,
+    val score: Int,
+    val reasons: List<String>,
+    val matched_rules: List<String>
+)
+
+interface ScanApi {
+    @POST
+    suspend fun scan(
+        @Url fullUrl: String,
+        @Header("X-API-Key") apiKey: String,
+        @Body request: ScanRequestDto
+    ): ScanResponseDto
+}
