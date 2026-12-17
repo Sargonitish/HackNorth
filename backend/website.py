@@ -11,6 +11,7 @@ def render_download_page(meta: Optional[dict], size_bytes: int = 0, apk_href: st
         size_mb = round(size_bytes / (1024 * 1024), 1)
         cta_html = (
             f'<a class="btn-primary" href="{html.escape(apk_href)}">Download APK (v{version_name})</a>'
+            f' <a class="btn-secondary" href="https://github.com/Sargonitish/HackNorth/releases">All GitHub Releases</a>'
             f'<p class="meta">Version {version_name} (build {version_code}) | {size_mb} MB | Android 8.0+ (API 26+)</p>'
             f'<p class="release-notes"><strong>Release notes:</strong> {notes}</p>'
         )
@@ -89,6 +90,18 @@ def render_download_page(meta: Optional[dict], size_bytes: int = 0, apk_href: st
       font-size: 15px;
       padding: 12px 22px;
       border-radius: 8px;
+    }}
+    .btn-secondary {{
+      display: inline-block;
+      background: var(--surface);
+      color: var(--ink);
+      border: 1px solid var(--border);
+      text-decoration: none;
+      font-weight: 600;
+      font-size: 15px;
+      padding: 11px 18px;
+      border-radius: 8px;
+      margin-left: 8px;
     }}
     .btn-disabled {{
       display: inline-block;

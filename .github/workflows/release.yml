@@ -1,0 +1,37 @@
+name: Publish GitHub Release
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "docs/latest.json"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Read release metadata and publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION_NAME=$(python3 -c "import json; print(json.load(open('docs/latest.json', encoding='utf-8-sig'))['version_name'])")
+          VERSION_CODE=$(python3 -c "import json; print(json.load(open('docs/latest.json', encoding='utf-8-sig'))['version_code'])")
+          NOTES=$(python3 -c "import json; print(json.load(open('docs/latest.json', encoding='utf-8-sig')).get('release_notes', 'Inbox Shield release'))")
+          TAG="v${VERSION_NAME}-b${VERSION_CODE}"
+          APK_ASSET="inbox-shield-v${VERSION_NAME}.apk"
+          cp docs/inbox-shield.apk "$APK_ASSET"
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$APK_ASSET" --clobber
+          else
+            gh release create "$TAG" "$APK_ASSET" \
+              --title "Inbox Shield v${VERSION_NAME} (build ${VERSION_CODE})" \
+              --notes "$NOTES"
+          fi
