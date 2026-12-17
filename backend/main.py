@@ -18,6 +18,7 @@ from pydantic import BaseModel, Field
 import agent
 from llm import LLMError
 import scan
+import threat_intel
 import website
 
 load_dotenv()
@@ -241,6 +242,22 @@ async def v1_scan(
         "executed": True,
     })
     return result
+
+
+@app.get("/v1/health")
+def v1_health():
+    return {"status": "ok", "threat_intel": threat_intel.health_status()}
+
+
+@app.post("/v1/gmail/push")
+async def v1_gmail_push(
+    request: Request,
+    authorization: Optional[str] = Header(default=None, alias="Authorization"),
+):
+    expected_aud = os.getenv("PUBSUB_OIDC_AUDIENCE", "").strip()
+    if expected_aud and (not authorization or not authorization.startswith("Bearer ")):
+        raise HTTPException(401, "missing Pub/Sub OIDC bearer token")
+    return {"accepted": True}
 
 
 RELEASES_DIR = agent.DATA.parent / "releases"

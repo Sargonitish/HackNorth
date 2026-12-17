@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<full-backup-content>
+    <exclude domain="database" path="." />
+    <exclude domain="sharedpref" path="inbox_shield_crypto.xml" />
+    <exclude domain="sharedpref" path="inbox_shield_settings.xml" />
+</full-backup-content>

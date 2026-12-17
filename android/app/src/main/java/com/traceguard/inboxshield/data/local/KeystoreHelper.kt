@@ -1,9 +1,13 @@
 package com.traceguard.inboxshield.data.local
 
 import android.content.Context
+import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
+import android.security.keystore.StrongBoxUnavailableException
 import android.util.Base64
+import java.security.GeneralSecurityException
 import java.security.KeyStore
 import java.security.SecureRandom
 import javax.crypto.Cipher
@@ -23,14 +27,21 @@ object KeystoreHelper {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val wrapped = prefs.getString(KEY_WRAPPED_SECRET, null)
         val ivStr = prefs.getString(KEY_WRAPPED_IV, null)
-        val masterKey = getOrCreateMasterKey()
 
         if (wrapped != null && ivStr != null) {
-            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-            cipher.init(Cipher.DECRYPT_MODE, masterKey, GCMParameterSpec(128, Base64.decode(ivStr, Base64.NO_WRAP)))
-            return cipher.doFinal(Base64.decode(wrapped, Base64.NO_WRAP))
+            try {
+                val masterKey = getOrCreateMasterKey()
+                val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+                cipher.init(Cipher.DECRYPT_MODE, masterKey, GCMParameterSpec(128, Base64.decode(ivStr, Base64.NO_WRAP)))
+                return cipher.doFinal(Base64.decode(wrapped, Base64.NO_WRAP))
+            } catch (_: KeyPermanentlyInvalidatedException) {
+                resetKeyMaterial(prefs)
+            } catch (_: GeneralSecurityException) {
+                resetKeyMaterial(prefs)
+            }
         }
 
+        val masterKey = getOrCreateMasterKey()
         val rawPassphrase = ByteArray(32)
         SecureRandom().nextBytes(rawPassphrase)
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
@@ -44,20 +55,38 @@ object KeystoreHelper {
         return rawPassphrase
     }
 
+    private fun resetKeyMaterial(prefs: android.content.SharedPreferences) {
+        prefs.edit().clear().apply()
+        try {
+            val ks = KeyStore.getInstance(KEYSTORE_PROVIDER).apply { load(null) }
+            if (ks.containsAlias(KEY_ALIAS)) ks.deleteEntry(KEY_ALIAS)
+        } catch (_: Exception) {
+        }
+    }
+
     private fun getOrCreateMasterKey(): SecretKey {
         val ks = KeyStore.getInstance(KEYSTORE_PROVIDER).apply { load(null) }
         (ks.getKey(KEY_ALIAS, null) as? SecretKey)?.let { return it }
 
         val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, KEYSTORE_PROVIDER)
-        val spec = KeyGenParameterSpec.Builder(
+        val builder = KeyGenParameterSpec.Builder(
             KEY_ALIAS,
             KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
         )
             .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
             .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
             .setKeySize(256)
-            .build()
-        generator.init(spec)
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            try {
+                builder.setIsStrongBoxBacked(true)
+                generator.init(builder.build())
+                return generator.generateKey()
+            } catch (_: StrongBoxUnavailableException) {
+                builder.setIsStrongBoxBacked(false)
+            }
+        }
+        generator.init(builder.build())
         return generator.generateKey()
     }
 }

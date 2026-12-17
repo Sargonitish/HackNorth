@@ -22,7 +22,7 @@ interface MessageDao {
     @Query("SELECT EXISTS(SELECT 1 FROM messages WHERE contentHash = :hash)")
     suspend fun existsByHash(hash: String): Boolean
 
-    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(entity: MessageEntity)
 
     @Query("UPDATE messages SET archived = :archived WHERE id = :id")

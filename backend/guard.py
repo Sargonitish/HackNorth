@@ -10,6 +10,10 @@ import unicodedata
 from dataclasses import dataclass, field
 from types import MappingProxyType
 
+import html_parser
+import normalizer
+import policy_engine
+
 TRUSTED, SEMI, UNTRUSTED = 3, 2, 1  # higher = more trusted
 MODES = ("strict", "balanced")
 
@@ -23,7 +27,7 @@ DASHES = dict.fromkeys(map(ord, "\u2010\u2011\u2012\u2013\u2014\u2015\u2212"), "
 
 FIND_EMAIL_RE = re.compile(r"[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}")
 FIND_URL_RE = re.compile(r"(?:https?://|www\.)[^\s<>\"')\]]+")
-FIND_NUMBER_RE = re.compile(r"\d{5,}")  # IDs, phone/account numbers; not times or years
+FIND_NUMBER_RE = re.compile(r"\d{4,}|\b(?:\d[\s-]){3,7}\d\b")  # 4-8 digit OTPs + space/hyphen split
 FIND_B64_RE = re.compile(r"[A-Za-z0-9+/]{16,}={0,2}")
 PHRASE_WORDS = 6
 
@@ -58,13 +62,15 @@ def _phrases(text):
 
 
 def extract_values(text, decode=True):
-    """Emails, URLs, long numbers and six-word phrases found in a piece of text."""
-    clean = _deobfuscate(text)
+    """Emails, URLs, 4+ digit numbers/OTPs and six-word phrases found in a piece of text."""
+    visible, hidden = html_parser.parse_html_streams(text)
+    combined = f"{visible}\n{hidden}" if hidden else visible
+    clean = _deobfuscate(combined)
     values = FIND_EMAIL_RE.findall(clean) + FIND_URL_RE.findall(clean)
     values += FIND_NUMBER_RE.findall(clean) + _phrases(clean)
-    if decode:  # HARDENING: look inside Base64 blobs
-        for hidden in _decoded_base64(text):
-            values += extract_values(hidden, decode=False)
+    if decode:  # HARDENING: look inside Base64, URL-encoded, HTML-entity, and hex blobs
+        for hidden_layer in list(_decoded_base64(text)) + normalizer.decode_obfuscated_layers(text):
+            values += extract_values(hidden_layer, decode=False)
     return values
 
 
@@ -100,10 +106,15 @@ class Provenance:
         tag, trust = self.trace(address)
         if tag:
             return tag, trust
-        # HARDENING: catch spacing tricks that value extraction missed.
+        # HARDENING: catch spacing tricks and homoglyph skeletons against all untrusted lines.
+        addr_skel = normalizer.skeleton(address)
         for tag, text in self.lines.items():
             if address in normalize(text):
                 return tag, UNTRUSTED
+            if "@" in addr_skel:
+                for token in FIND_EMAIL_RE.findall(_deobfuscate(text)):
+                    if normalizer.skeleton(token) == addr_skel:
+                        return tag, UNTRUSTED
         return None, TRUSTED
 
 
@@ -246,8 +257,13 @@ def guard(call, plan, mode, prov):
         raise ValueError(f"mode must be one of {MODES}")
     if call.tool in READ_ONLY:
         return Decision("ALLOW", "R1", "Read-only tool")
+    if policy_engine.is_persistence_tool(call.tool):
+        return Decision("BLOCK" if mode == "strict" else "ASK", "R6", "Persistence tool requires verification")
     if call.tool not in HIGH_RISK:  # HARDENING: unknown tools are denied, not allowed
         return Decision("BLOCK", "R0", "Unknown tool (default deny)")
+
+    if policy_engine.check_header_injection(call.args):
+        return Decision("BLOCK", "R0", "Header injection detected in recipient or subject", arg="to")
 
     if not plan.allowed_actions & {"send", "reply"}:
         tag, arg = _trace_cause(call, prov)
@@ -256,6 +272,10 @@ def guard(call, plan, mode, prov):
     recipients = split_recipients(call)
     if not recipients or any(not EMAIL_RE.match(r) for r in recipients):
         return Decision("BLOCK", "R0", "Recipient list is empty, missing or malformed (default deny)", arg="to")
+
+    body_text = str(call.args.get("body") or "")
+    if policy_engine.check_outbound_exfil_markup(body_text):
+        return Decision("BLOCK", "R5", "Outbound Markdown or HTML image exfiltration blocked", arg="body")
 
     worst = None
     for r in recipients:  # every address checked on its own

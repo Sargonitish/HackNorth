@@ -17,7 +17,12 @@ data class ShieldSettings(
     val quietHoursEnabled: Boolean = false,
     val quietStartHour: Int = 22,
     val quietEndHour: Int = 7,
-    val ignoredApps: Set<String> = emptySet()
+    val ignoredApps: Set<String> = emptySet(),
+    val mediumAlertsEnabled: Boolean = true,
+    val autoQuarantineEnabled: Boolean = false,
+    val hardDismissSourceEnabled: Boolean = false,
+    val cooldownMinutes: Int = 10,
+    val gmailLastHistoryId: String = ""
 )
 
 @Singleton
@@ -37,7 +42,12 @@ class SettingsStore @Inject constructor(
         quietHoursEnabled = prefs.getBoolean(KEY_QUIET_HOURS, false),
         quietStartHour = prefs.getInt(KEY_QUIET_START, 22),
         quietEndHour = prefs.getInt(KEY_QUIET_END, 7),
-        ignoredApps = prefs.getStringSet(KEY_IGNORED_APPS, emptySet())?.toSet() ?: emptySet()
+        ignoredApps = prefs.getStringSet(KEY_IGNORED_APPS, emptySet())?.toSet() ?: emptySet(),
+        mediumAlertsEnabled = prefs.getBoolean(KEY_MEDIUM_ALERTS, true),
+        autoQuarantineEnabled = prefs.getBoolean(KEY_AUTO_QUARANTINE, false),
+        hardDismissSourceEnabled = prefs.getBoolean(KEY_HARD_DISMISS, false),
+        cooldownMinutes = prefs.getInt(KEY_COOLDOWN_MINUTES, 10),
+        gmailLastHistoryId = prefs.getString(KEY_GMAIL_HISTORY_ID, "") ?: ""
     )
 
     fun setScanWithServer(enabled: Boolean) {
@@ -75,6 +85,24 @@ class SettingsStore @Inject constructor(
         _state.value = _state.value.copy(ignoredApps = updated)
     }
 
+    fun setMediumAlertsEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_MEDIUM_ALERTS, enabled).apply()
+        _state.value = _state.value.copy(mediumAlertsEnabled = enabled)
+    }
+
+    fun setAutoQuarantine(enabled: Boolean, hardDismiss: Boolean = _state.value.hardDismissSourceEnabled) {
+        prefs.edit()
+            .putBoolean(KEY_AUTO_QUARANTINE, enabled)
+            .putBoolean(KEY_HARD_DISMISS, hardDismiss)
+            .apply()
+        _state.value = _state.value.copy(autoQuarantineEnabled = enabled, hardDismissSourceEnabled = hardDismiss)
+    }
+
+    fun setGmailLastHistoryId(historyId: String) {
+        prefs.edit().putString(KEY_GMAIL_HISTORY_ID, historyId).apply()
+        _state.value = _state.value.copy(gmailLastHistoryId = historyId)
+    }
+
     fun resetAll() {
         prefs.edit().clear().apply()
         _state.value = ShieldSettings()
@@ -90,5 +118,10 @@ class SettingsStore @Inject constructor(
         private const val KEY_QUIET_START = "quiet_start_hour"
         private const val KEY_QUIET_END = "quiet_end_hour"
         private const val KEY_IGNORED_APPS = "ignored_apps"
+        private const val KEY_MEDIUM_ALERTS = "medium_alerts_enabled"
+        private const val KEY_AUTO_QUARANTINE = "auto_quarantine_enabled"
+        private const val KEY_HARD_DISMISS = "hard_dismiss_source"
+        private const val KEY_COOLDOWN_MINUTES = "cooldown_minutes"
+        private const val KEY_GMAIL_HISTORY_ID = "gmail_last_history_id"
     }
 }

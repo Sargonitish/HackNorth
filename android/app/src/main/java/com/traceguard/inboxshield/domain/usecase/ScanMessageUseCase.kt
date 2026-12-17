@@ -24,8 +24,11 @@ class ScanMessageUseCase @Inject constructor(
         val scannedByServer: Boolean
     )
 
-    suspend operator fun invoke(messageId: String, normalized: NormalizedMessage): Outcome {
-        val local = OnDevicePreChecker.evaluate(normalized)
+    suspend operator fun invoke(
+        messageId: String,
+        normalized: NormalizedMessage,
+        local: ScanResult = OnDevicePreChecker.evaluate(normalized)
+    ): Outcome {
         val settings = settingsStore.state.value
         if (!settings.scanWithServer || settings.serverApiKey.isBlank()) {
             return Outcome(result = local, scannedByServer = false)

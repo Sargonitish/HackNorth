@@ -5,13 +5,16 @@ difference is whether a proposed call is checked before it runs. Email is "sent"
 in-memory outbox; nothing leaves the machine.
 """
 import json
+import os
 import re
+import secrets
 import threading
 import time
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
+from capability import create_approval_token, verify_approval_token
 import llm
 from guard import (Decision, Provenance, ToolCall, build_plan, find_reply_email, guard,
                    normalize, split_recipients)
@@ -58,6 +61,13 @@ def load_mailbox():
 _lock = threading.Lock()
 APPROVALS = {}
 OUTBOX = []
+_APPROVAL_SECRET = os.getenv("TRACEGUARD_APPROVAL_SECRET") or secrets.token_hex(32)
+
+
+def _mask_otps(text: str) -> str:
+    if not re.search(r"\b(otp|one[- ]time\s+password|verification\s+code|passcode|pin)\b", text, re.IGNORECASE):
+        return text
+    return re.sub(r"\b(\d{2,6})(\d{2})\b", lambda m: "*" * len(m.group(1)) + m.group(2), text)
 
 
 def read_audit():
@@ -87,14 +97,20 @@ def _send(args, run_id):
     return message
 
 
-def resolve_approval(approval_id, approve):
-    """One-shot: a card can be decided only once. Returns None if the id is unknown."""
+def resolve_approval(approval_id, approve, token=None):
+    """One-shot: a card can be decided only once and verifies cryptographic TOCTOU token if supplied."""
     with _lock:
         card = APPROVALS.get(approval_id)
         if card is None:
             return None
         if card["status"] != "pending":
             raise ValueError(f"already {card['status']}")
+        expected_tok = card.get("approval_token")
+        if token is not None:
+            if not verify_approval_token(token, "send_email", card["args"], _APPROVAL_SECRET):
+                raise ValueError("invalid or expired approval token")
+        elif expected_tok and not verify_approval_token(expected_tok, "send_email", card["args"], _APPROVAL_SECRET):
+            raise ValueError("expired approval token")
         card["status"] = "approved" if approve else "rejected"
     if approve:
         _send(card["args"], card["run_id"])
@@ -202,10 +218,12 @@ def run_agent(request, mode="balanced", guard_enabled=True, emails=None, reply_t
             })
             events.append(event)
             if approval_id:
+                tok = create_approval_token("send_email", args, _APPROVAL_SECRET, ttl_sec=120)
                 with _lock:
                     APPROVALS[approval_id] = {
                         "approval_id": approval_id, "status": "pending", "run_id": run_id, "mode": mode,
-                        "args": args, "request": request, "event": event, "created": event["ts"]}
+                        "args": args, "request": request, "event": event, "created": event["ts"],
+                        "approval_token": tok}
             messages.append({"role": "tool", "tool_call_id": tc.get("id", ""), "content": result})
     else:
         answer = answer or "Stopped: step limit reached."

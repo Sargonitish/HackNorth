@@ -5,6 +5,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -53,8 +54,15 @@ fun OnboardingScreen(onContinueToFeed: () -> Unit) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var notificationGranted by remember { mutableStateOf(isNotificationAccessGranted(context)) }
+    var postNotifGranted by remember { mutableStateOf(isPostNotificationsGranted(context)) }
     var smsGranted by remember { mutableStateOf(isSmsPermissionGranted(context)) }
     var gmailAccountEmail by remember { mutableStateOf(connectedGmailEmail(context)) }
+
+    val postNotifLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        postNotifGranted = granted
+    }
 
     val smsLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
@@ -80,6 +88,7 @@ fun OnboardingScreen(onContinueToFeed: () -> Unit) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 notificationGranted = isNotificationAccessGranted(context)
+                postNotifGranted = isPostNotificationsGranted(context)
                 smsGranted = isSmsPermissionGranted(context)
             }
         }
@@ -116,6 +125,19 @@ fun OnboardingScreen(onContinueToFeed: () -> Unit) {
                     )
                 }
             )
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                PermissionActionCard(
+                    title = "1b. Threat Alert Banners",
+                    description = "Allows Inbox Shield to post immediate heads-up warnings on your phone when a scam or prompt injection is detected.",
+                    statusText = if (postNotifGranted) "Granted" else "Not granted",
+                    actionLabel = if (postNotifGranted) "Alert Permission Granted" else "Allow Threat Alerts",
+                    onAction = {
+                        if (!postNotifGranted) {
+                            postNotifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        }
+                    }
+                )
+            }
             PermissionActionCard(
                 title = "2. SMS Messages",
                 description = "Checks incoming SMS for OTP theft, KYC scams, and shortened URLs. You can deny this permission and still use the rest of the app.",
@@ -166,6 +188,11 @@ fun OnboardingScreen(onContinueToFeed: () -> Unit) {
 
 private fun isNotificationAccessGranted(context: Context): Boolean =
     NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)
+
+private fun isPostNotificationsGranted(context: Context): Boolean {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return true
+    return ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+}
 
 private fun isSmsPermissionGranted(context: Context): Boolean =
     ContextCompat.checkSelfPermission(context, Manifest.permission.RECEIVE_SMS) == PackageManager.PERMISSION_GRANTED &&

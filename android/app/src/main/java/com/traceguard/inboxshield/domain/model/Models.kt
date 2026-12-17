@@ -9,7 +9,8 @@ enum class MessageSource {
 enum class RiskVerdict {
     SAFE,
     SUSPICIOUS,
-    BLOCKED
+    BLOCKED,
+    CONTENT_REDACTED_BY_OS
 }
 
 data class RawIncomingMessage(

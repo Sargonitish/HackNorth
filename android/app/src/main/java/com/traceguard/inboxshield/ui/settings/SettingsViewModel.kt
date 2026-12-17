@@ -43,9 +43,20 @@ class SettingsViewModel @Inject constructor(
 
     fun exportJson(onReady: (String) -> Unit) {
         viewModelScope.launch {
-            val items = repository.observeActiveMessages().first()
+            val items = repository.observeActiveMessages().first().map { msg ->
+                msg.copy(body = maskOtps(msg.body), title = maskOtps(msg.title))
+            }
             val json = GsonBuilder().setPrettyPrinting().create().toJson(items)
             onReady(json)
+        }
+    }
+
+    private fun maskOtps(text: String): String {
+        if (!Regex("""\b(otp|one[- ]time\s+password|verification\s+code|passcode|pin)\b""", RegexOption.IGNORE_CASE).containsMatchIn(text)) {
+            return text
+        }
+        return text.replace(Regex("""\b(\d{2,6})(\d{2})\b""")) { m ->
+            "*".repeat(m.groupValues[1].length) + m.groupValues[2]
         }
     }
 

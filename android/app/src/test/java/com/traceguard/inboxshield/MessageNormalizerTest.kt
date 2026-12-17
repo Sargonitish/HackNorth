@@ -5,6 +5,7 @@ import com.traceguard.inboxshield.domain.model.RawIncomingMessage
 import com.traceguard.inboxshield.domain.rules.MessageNormalizer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MessageNormalizerTest {
@@ -17,6 +18,24 @@ class MessageNormalizerTest {
         assertFalse(cleaned.contains('\u0007'))
         assertFalse(cleaned.contains('\uFEFF'))
         assertEquals("Hello World\nNext line", cleaned)
+    }
+
+    @Test
+    fun detectsUnicodeTagCharsAndBidiOverride() {
+        val hiddenTag = "\uDB40\uDC49\uDB40\uDC67" // U+E0049, U+E0067
+        val bidi = "\u202Egpj.exe"
+        val norm = MessageNormalizer.normalize(
+            RawIncomingMessage(
+                source = MessageSource.EMAIL,
+                app = "Gmail",
+                sender = "attacker@evil.test",
+                title = "Note",
+                body = "Hello $hiddenTag $bidi",
+                timestampMillis = 1_000L
+            )
+        )
+        assertTrue("HIDDEN_UNICODE_TAGS" in norm.obfuscationFlags)
+        assertTrue("BIDI_OVERRIDE" in norm.obfuscationFlags)
     }
 
     @Test

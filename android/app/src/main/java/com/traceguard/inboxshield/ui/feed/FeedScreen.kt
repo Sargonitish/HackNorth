@@ -346,14 +346,16 @@ fun RiskChip(verdict: RiskVerdict) {
         RiskVerdict.SAFE -> Triple(ShieldColors.SafeBg, ShieldColors.SafeFg, ShieldColors.SafeBorder)
         RiskVerdict.SUSPICIOUS -> Triple(ShieldColors.SuspiciousBg, ShieldColors.SuspiciousFg, ShieldColors.SuspiciousBorder)
         RiskVerdict.BLOCKED -> Triple(ShieldColors.BlockedBg, ShieldColors.BlockedFg, ShieldColors.BlockedBorder)
+        RiskVerdict.CONTENT_REDACTED_BY_OS -> Triple(ShieldColors.SurfaceWarm, ShieldColors.InkSecondary, ShieldColors.Hairline)
     }
+    val label = if (verdict == RiskVerdict.CONTENT_REDACTED_BY_OS) "REDACTED BY OS" else verdict.name
     Surface(
         shape = RoundedCornerShape(999.dp),
         color = bg,
         border = BorderStroke(1.dp, border)
     ) {
         Text(
-            text = verdict.name,
+            text = label,
             style = MaterialTheme.typography.labelMedium,
             color = fg,
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)

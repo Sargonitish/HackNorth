@@ -1,6 +1,6 @@
 ﻿{
     "download_page_url":  "https://sargonitish.github.io/HackNorth/",
-    "release_notes":  "Your release notes",
+    "release_notes":  "v2.0 Security Hardening: real-time threat alerts, UTS #39 confusables, India DLT/UPI rules, SQLCipher 16KB, and CaMeL capability firewall.",
     "version_code":  1,
     "apk_url":  "https://sargonitish.github.io/HackNorth/inbox-shield.apk",
     "version_name":  "0.1.0"

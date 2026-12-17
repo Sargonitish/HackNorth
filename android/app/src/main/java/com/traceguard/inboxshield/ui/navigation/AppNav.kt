@@ -41,8 +41,9 @@ object Routes {
 }
 
 @Composable
-fun AppNav() {
+fun AppNav(initialMessageId: String? = null) {
     val navController = rememberNavController()
+    val startDest = if (!initialMessageId.isNullOrBlank()) Routes.detail(initialMessageId) else Routes.ONBOARDING
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
     val showBottomBar = currentRoute in setOf(Routes.FEED, Routes.DASHBOARD, Routes.SETTINGS)
@@ -74,7 +75,7 @@ fun AppNav() {
         }
     ) { innerPadding ->
         Box(modifier = Modifier.padding(innerPadding)) {
-            NavHost(navController = navController, startDestination = Routes.ONBOARDING) {
+            NavHost(navController = navController, startDestination = startDest) {
                 composable(Routes.ONBOARDING) {
                     OnboardingScreen(
                         onContinueToFeed = {
