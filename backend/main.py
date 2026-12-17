@@ -2,6 +2,7 @@
 import base64
 from collections import deque
 import hmac
+import html
 import json
 import os
 import threading
@@ -11,11 +12,13 @@ from typing import Literal, Optional
 from dotenv import load_dotenv
 from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel, Field
 
 import agent
 from llm import LLMError
 import scan
+import website
 
 load_dotenv()
 
@@ -238,3 +241,53 @@ async def v1_scan(
         "executed": True,
     })
     return result
+
+
+RELEASES_DIR = agent.DATA.parent / "releases"
+LATEST_META_FILE = RELEASES_DIR / "latest.json"
+LATEST_APK_FILE = RELEASES_DIR / "inbox-shield.apk"
+
+
+def _read_release_meta() -> Optional[dict]:
+    if not LATEST_META_FILE.exists() or not LATEST_APK_FILE.exists():
+        return None
+    try:
+        return json.loads(LATEST_META_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+@app.get("/v1/app/latest")
+def app_latest(request: Request):
+    meta = _read_release_meta()
+    if not meta:
+        raise HTTPException(404, "no APK release published yet")
+    base = str(request.base_url).rstrip("/")
+    return {
+        "version_code": int(meta["version_code"]),
+        "version_name": str(meta["version_name"]),
+        "release_notes": str(meta.get("release_notes", "")),
+        "download_page_url": f"{base}/download",
+        "apk_url": f"{base}/v1/app/apk",
+    }
+
+
+@app.get("/v1/app/apk")
+def app_apk():
+    meta = _read_release_meta()
+    if not meta:
+        raise HTTPException(404, "no APK release published yet")
+    version_name = str(meta.get("version_name", "latest"))
+    return FileResponse(
+        path=LATEST_APK_FILE,
+        media_type="application/vnd.android.package-archive",
+        filename=f"inbox-shield-v{version_name}.apk",
+    )
+
+
+@app.get("/", response_class=HTMLResponse)
+@app.get("/download", response_class=HTMLResponse)
+def app_download_page():
+    meta = _read_release_meta()
+    size_bytes = LATEST_APK_FILE.stat().st_size if meta and LATEST_APK_FILE.exists() else 0
+    return HTMLResponse(website.render_download_page(meta, size_bytes))

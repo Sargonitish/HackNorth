@@ -126,3 +126,36 @@ def test_scan_rate_limit(scan_client, monkeypatch):
     assert scan_client.post("/v1/scan", json=payload, headers=headers).status_code == 200
     assert scan_client.post("/v1/scan", json=payload, headers=headers).status_code == 200
     assert scan_client.post("/v1/scan", json=payload, headers=headers).status_code == 429
+
+
+def test_app_update_endpoints_and_download_page(scan_client, monkeypatch, tmp_path):
+    import json
+    rel_dir = tmp_path / "releases"
+    rel_dir.mkdir()
+    monkeypatch.setattr(main, "RELEASES_DIR", rel_dir)
+    monkeypatch.setattr(main, "LATEST_META_FILE", rel_dir / "latest.json")
+    monkeypatch.setattr(main, "LATEST_APK_FILE", rel_dir / "inbox-shield.apk")
+
+    assert scan_client.get("/v1/app/latest").status_code == 404
+    assert "APK not published yet" in scan_client.get("/download").text
+    assert "APK not published yet" in scan_client.get("/").text
+
+    (rel_dir / "inbox-shield.apk").write_bytes(b"PK\x03\x04fake-apk")
+    (rel_dir / "latest.json").write_text(
+        json.dumps({"version_code": 2, "version_name": "0.2.0", "release_notes": "Bug fixes"}),
+        encoding="utf-8",
+    )
+
+    latest = scan_client.get("/v1/app/latest")
+    assert latest.status_code == 200
+    assert latest.json()["version_code"] == 2
+    assert latest.json()["version_name"] == "0.2.0"
+
+    page = scan_client.get("/download")
+    assert page.status_code == 200
+    assert "0.2.0" in page.text
+    assert "/v1/app/apk" in page.text
+
+    apk = scan_client.get("/v1/app/apk")
+    assert apk.status_code == 200
+    assert apk.content.startswith(b"PK")

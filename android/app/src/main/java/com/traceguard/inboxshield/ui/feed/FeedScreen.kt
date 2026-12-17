@@ -1,5 +1,7 @@
 package com.traceguard.inboxshield.ui.feed
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -24,6 +26,7 @@ import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -41,6 +44,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -61,6 +65,7 @@ fun FeedScreen(
     viewModel: FeedViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
 
     Scaffold(
         containerColor = ShieldColors.SurfaceWarm,
@@ -83,6 +88,46 @@ fun FeedScreen(
                 .fillMaxSize()
                 .padding(padding)
         ) {
+            state.availableUpdate?.let { update ->
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = ShieldColors.SuspiciousBg,
+                    border = BorderStroke(1.dp, ShieldColors.SuspiciousBorder),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 6.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Update available: v${update.versionName}",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = ShieldColors.SuspiciousFg
+                            )
+                            Text(
+                                text = "Tap Update to open the download page and reinstall.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = ShieldColors.InkSecondary
+                            )
+                        }
+                        Button(
+                            onClick = {
+                                context.startActivity(
+                                    Intent(Intent.ACTION_VIEW, Uri.parse(update.downloadPageUrl))
+                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                )
+                            }
+                        ) {
+                            Text("Update")
+                        }
+                    }
+                }
+            }
+
             OutlinedTextField(
                 value = state.query,
                 onValueChange = viewModel::setQuery,

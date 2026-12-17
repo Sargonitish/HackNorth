@@ -7,6 +7,8 @@ import com.traceguard.inboxshield.data.repository.MessageRepository
 import com.traceguard.inboxshield.domain.model.Message
 import com.traceguard.inboxshield.domain.model.MessageSource
 import com.traceguard.inboxshield.domain.model.RiskVerdict
+import com.traceguard.inboxshield.domain.usecase.AvailableUpdate
+import com.traceguard.inboxshield.domain.usecase.CheckAppUpdateUseCase
 import com.traceguard.inboxshield.domain.usecase.IngestMessageUseCase
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -38,23 +40,27 @@ data class FeedUiState(
     val filter: FeedFilter = FeedFilter.ALL,
     val query: String = "",
     val groups: List<DayGroup> = emptyList(),
-    val totalCount: Int = 0
+    val totalCount: Int = 0,
+    val availableUpdate: AvailableUpdate? = null
 )
 
 @HiltViewModel
 class FeedViewModel @Inject constructor(
     private val repository: MessageRepository,
-    private val ingestMessage: IngestMessageUseCase
+    private val ingestMessage: IngestMessageUseCase,
+    private val checkAppUpdate: CheckAppUpdateUseCase
 ) : ViewModel() {
 
     private val filterFlow = MutableStateFlow(FeedFilter.ALL)
     private val queryFlow = MutableStateFlow("")
+    private val updateFlow = MutableStateFlow<AvailableUpdate?>(null)
 
     val uiState: StateFlow<FeedUiState> = combine(
         repository.observeActiveMessages(),
         filterFlow,
-        queryFlow
-    ) { messages, filter, query ->
+        queryFlow,
+        updateFlow
+    ) { messages, filter, query, availableUpdate ->
         val filtered = messages.filter { msg ->
             val matchesFilter = when (filter) {
                 FeedFilter.ALL -> true
@@ -76,7 +82,8 @@ class FeedViewModel @Inject constructor(
             filter = filter,
             query = query,
             groups = groupByDay(filtered),
-            totalCount = messages.size
+            totalCount = messages.size,
+            availableUpdate = availableUpdate
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), FeedUiState())
 
@@ -85,7 +92,12 @@ class FeedViewModel @Inject constructor(
             if (repository.countAll() == 0) {
                 seedDemoMessages()
             }
+            updateFlow.value = checkAppUpdate()
         }
+    }
+
+    fun dismissUpdate() {
+        updateFlow.value = null
     }
 
     fun setFilter(filter: FeedFilter) {

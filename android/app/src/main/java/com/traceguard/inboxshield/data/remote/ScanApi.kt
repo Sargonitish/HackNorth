@@ -1,6 +1,7 @@
 package com.traceguard.inboxshield.data.remote
 
 import retrofit2.http.Body
+import retrofit2.http.GET
 import retrofit2.http.Header
 import retrofit2.http.POST
 import retrofit2.http.Url
@@ -23,6 +24,13 @@ data class ScanResponseDto(
     val matched_rules: List<String>
 )
 
+data class AppLatestDto(
+    val version_code: Int,
+    val version_name: String,
+    val release_notes: String = "",
+    val download_page_url: String = ""
+)
+
 interface ScanApi {
     @POST
     suspend fun scan(
@@ -30,4 +38,7 @@ interface ScanApi {
         @Header("X-API-Key") apiKey: String,
         @Body request: ScanRequestDto
     ): ScanResponseDto
+
+    @GET
+    suspend fun latestApp(@Url fullUrl: String): AppLatestDto
 }
