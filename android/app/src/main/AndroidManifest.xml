@@ -43,6 +43,27 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".ui.link.LinkCheckActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:label="Check Link with Inbox Shield"
+            android:launchMode="singleTop"
+            android:theme="@style/Theme.InboxShield">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="http" />
+                <data android:scheme="https" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
+
         <service
             android:name=".capture.ShieldNotificationListener"
             android:exported="false"

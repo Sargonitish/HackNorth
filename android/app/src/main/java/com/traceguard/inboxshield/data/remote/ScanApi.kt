@@ -31,6 +31,20 @@ data class AppLatestDto(
     val download_page_url: String = ""
 )
 
+data class CheckUrlRequestDto(
+    val url: String
+)
+
+data class CheckUrlResponseDto(
+    val verdict: String,
+    val score: Int,
+    val reasons: List<String>,
+    val matched_rules: List<String>,
+    val resolved_url: String? = null,
+    val checked_sources: List<String> = emptyList(),
+    val degraded: Boolean = false
+)
+
 interface ScanApi {
     @POST
     suspend fun scan(
@@ -38,6 +52,13 @@ interface ScanApi {
         @Header("X-API-Key") apiKey: String,
         @Body request: ScanRequestDto
     ): ScanResponseDto
+
+    @POST
+    suspend fun checkUrl(
+        @Url fullUrl: String,
+        @Header("X-API-Key") apiKey: String,
+        @Body request: CheckUrlRequestDto
+    ): CheckUrlResponseDto
 
     @GET
     suspend fun latestApp(@Url fullUrl: String): AppLatestDto

@@ -82,6 +82,10 @@ class ScanRequest(BaseModel):
     timestamp: int = 0
 
 
+class CheckUrlRequest(BaseModel):
+    url: str = Field(min_length=4, max_length=2048)
+
+
 _SCAN_MAX_BYTES = 65_536
 _RATE_LOCK = threading.Lock()
 _RATE_BUCKETS: dict[str, deque[float]] = {}
@@ -247,6 +251,33 @@ async def v1_scan(
 @app.get("/v1/health")
 def v1_health():
     return {"status": "ok", "threat_intel": threat_intel.health_status()}
+
+
+@app.post("/v1/check-url")
+async def v1_check_url(
+    request: Request,
+    x_api_key: Optional[str] = Header(default=None, alias="X-API-Key"),
+):
+    _require_api_key(x_api_key)
+    client_ip = request.client.host if request.client else "unknown"
+    _check_rate_limit(client_ip)
+
+    raw_bytes = await request.body()
+    if len(raw_bytes) > 8192:
+        raise HTTPException(413, "request payload too large")
+    try:
+        payload = CheckUrlRequest.model_validate_json(raw_bytes)
+    except Exception as exc:
+        raise HTTPException(422, "invalid URL payload") from exc
+
+    low = payload.url.strip().lower()
+    if not (low.startswith("http://") or low.startswith("https://")):
+        raise HTTPException(422, "only http and https URLs are supported")
+
+    # Strip query and fragment before external threat lookups/logging.
+    clean_url = payload.url.strip().split("#", 1)[0].split("?", 1)[0]
+    intel = await threat_intel.check_url_parallel(clean_url)
+    return scan.score_url(clean_url, intel)
 
 
 @app.post("/v1/gmail/push")

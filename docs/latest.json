@@ -1,7 +1,7 @@
 ﻿{
     "download_page_url":  "https://sargonitish.github.io/HackNorth/",
-    "release_notes":  "Inbox Shield v0.4.0: Gmail OAuth connect/disconnect, on-demand sync in Feed \u0026 Settings, and clear OAuth error reporting.",
-    "version_code":  4,
+    "release_notes":  "Inbox Shield v0.5.0: Link Guard (clicked/shared/copied URL check), loop-free browser handoff, and hardened /v1/check-url.",
+    "version_code":  5,
     "apk_url":  "https://sargonitish.github.io/HackNorth/inbox-shield.apk",
-    "version_name":  "0.4.0"
+    "version_name":  "0.5.0"
 }

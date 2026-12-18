@@ -159,3 +159,91 @@ def test_app_update_endpoints_and_download_page(scan_client, monkeypatch, tmp_pa
     apk = scan_client.get("/v1/app/apk")
     assert apk.status_code == 200
     assert apk.content.startswith(b"PK")
+
+
+def test_ssrf_blocks_private_ip_and_dns_rebinding(monkeypatch):
+    import asyncio
+    import socket
+    import threat_intel
+
+    assert threat_intel.resolve_and_pin_ip("http://127.0.0.1/admin") is None
+    assert threat_intel.resolve_and_pin_ip("http://169.254.169.254/latest/meta-data/") is None
+    assert threat_intel.resolve_and_pin_ip("https://example.com:8080/test") is None
+
+    # DNS rebinding simulation: getaddrinfo returns private IP -> rejected before any socket connect
+    monkeypatch.setattr(
+        socket,
+        "getaddrinfo",
+        lambda host, port, type=None: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("10.0.0.5", port))],
+    )
+    assert threat_intel.resolve_and_pin_ip("https://rebind.attacker.test/") is None
+
+    # Redirect into private IP during unshorten -> aborted with ok=False
+    monkeypatch.setattr(
+        socket,
+        "getaddrinfo",
+        lambda host, port, type=None: (
+            [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", port))]
+            if "internal" in host
+            else [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", port))]
+        ),
+    )
+
+    class _FakeResp:
+        status_code = 302
+        headers = {"location": "http://internal.local/secret"}
+
+    class _FakeClient:
+        def __init__(self, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            pass
+
+        def build_request(self, method, url, **kwargs):
+            return (method, url)
+
+        async def send(self, req):
+            return _FakeResp()
+
+    monkeypatch.setattr(threat_intel.httpx, "AsyncClient", _FakeClient)
+    resolved, ok = asyncio.run(threat_intel.safe_unshorten_async("https://bit.ly/demo"))
+    assert ok is False
+
+
+def test_check_url_endpoint_verdicts_and_degraded(scan_client, monkeypatch):
+    import threat_intel
+
+    headers = {"X-API-Key": "test-secret-key"}
+    # Reject non-http schemes and oversized URLs
+    assert scan_client.post("/v1/check-url", headers=headers, json={"url": "javascript:alert(1)"}).status_code == 422
+    assert scan_client.post("/v1/check-url", headers=headers, json={"url": "https://a.com/" + "a" * 2100}).status_code == 422
+
+    # Heuristics-only typosquat -> SUSPICIOUS, degraded=True when no API keys are set
+    monkeypatch.delenv("SAFE_BROWSING_API_KEY", raising=False)
+    monkeypatch.delenv("GOOGLE_WEB_RISK_API_KEY", raising=False)
+    res = scan_client.post("/v1/check-url", headers=headers, json={"url": "https://hdfcbnak.com/kyc?token=secret#frag"})
+    assert res.status_code == 200
+    body = res.json()
+    assert body["verdict"] == "SUSPICIOUS"
+    assert body["degraded"] is True
+    assert "BRAND_LOOKALIKE_DOMAIN" in body["matched_rules"]
+
+    # Web Risk hit -> BLOCKED
+    async def _fake_parallel(url):
+        return {
+            "hits": ["WEB_RISK_HIT"],
+            "resolved_url": url,
+            "shortener_unresolved": False,
+            "checked_sources": ["google_web_risk"],
+            "degraded": False,
+        }
+
+    monkeypatch.setattr(threat_intel, "check_url_parallel", _fake_parallel)
+    blk = scan_client.post("/v1/check-url", headers=headers, json={"url": "https://evil.example/phish"})
+    assert blk.status_code == 200
+    assert blk.json()["verdict"] == "BLOCKED"
+    assert blk.json()["degraded"] is False

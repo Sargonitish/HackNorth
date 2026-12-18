@@ -1,5 +1,7 @@
 package com.traceguard.inboxshield.ui.feed
 
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.BorderStroke
@@ -28,11 +30,13 @@ import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -43,6 +47,9 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -55,6 +62,8 @@ import com.traceguard.inboxshield.capture.GmailAuthHelper
 import com.traceguard.inboxshield.domain.model.Message
 import com.traceguard.inboxshield.domain.model.MessageSource
 import com.traceguard.inboxshield.domain.model.RiskVerdict
+import com.traceguard.inboxshield.domain.rules.IntentUrlExtractor
+import com.traceguard.inboxshield.ui.link.LinkCheckActivity
 import com.traceguard.inboxshield.ui.theme.ShieldColors
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -69,6 +78,7 @@ fun FeedScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val gmailConnected = GmailAuthHelper.connectedEmail(context) != null
+    var clipboardHint by remember { mutableStateOf<String?>(null) }
 
     Scaffold(
         containerColor = ShieldColors.SurfaceWarm,
@@ -167,6 +177,37 @@ fun FeedScreen(
                 singleLine = true,
                 shape = RoundedCornerShape(12.dp)
             )
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedButton(
+                    onClick = {
+                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        val clipText = cm.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
+                        val url = IntentUrlExtractor.extractAllFromText(clipText).firstOrNull()
+                        if (url != null) {
+                            clipboardHint = null
+                            context.startActivity(
+                                Intent(context, LinkCheckActivity::class.java).apply {
+                                    putExtra(LinkCheckActivity.EXTRA_DIRECT_URL, url)
+                                }
+                            )
+                        } else {
+                            clipboardHint = "No valid http/https link found in clipboard."
+                        }
+                    }
+                ) {
+                    Text("Check Copied Link")
+                }
+                clipboardHint?.let { hint ->
+                    Text(hint, style = MaterialTheme.typography.bodySmall, color = ShieldColors.InkMuted)
+                }
+            }
 
             LazyRow(
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),

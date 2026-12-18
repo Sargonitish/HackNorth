@@ -328,3 +328,79 @@ def score_incoming_message(
         "reasons": list(dict.fromkeys(reasons)),
         "matched_rules": list(dict.fromkeys(matched_rules)),
     }
+
+
+def score_url(url: str, intel: dict | None = None) -> dict:
+    """Dedicated URL-only scorer: Web Risk / Safe Browsing / URLhaus -> BLOCKED; heuristics / unresolved shortener -> SUSPICIOUS."""
+    reasons: list[str] = []
+    matched_rules: list[str] = []
+    score = 0
+
+    intel = intel or {}
+    resolved = intel.get("resolved_url") or url
+    targets = [url] if resolved == url else [url, resolved]
+
+    for hit in intel.get("hits", []):
+        score = max(score, 90)
+        matched_rules.append(hit)
+        reasons.append(f"URL matched threat intelligence ({hit}).")
+
+    if intel.get("shortener_unresolved"):
+        score = max(score, 40)
+        matched_rules.append("UNRESOLVABLE_SHORTENER")
+        reasons.append("Shortened URL could not be safely resolved.")
+
+    for target in targets:
+        host = _extract_host(target)
+        etld = _etld_plus_one(host) if host else ""
+        if _has_userinfo(target):
+            score = max(score, 55)
+            matched_rules.append("USERINFO_TRAP")
+            reasons.append("URL uses userinfo@host trick to disguise destination.")
+        if host in SHORTENER_HOSTS:
+            score = max(score, 35)
+            matched_rules.append("SHORTENED_URL")
+            reasons.append("URL uses a link shortener.")
+        if host and host.split(".")[-1] in ABUSED_TLDS:
+            score = max(score, 30)
+            matched_rules.append("ABUSED_TLD")
+            reasons.append("URL uses a high-risk top-level domain.")
+        if host and (host.startswith("xn--") or normalizer.has_mixed_script(host)):
+            score = max(score, 60)
+            matched_rules.append("HOMOGLYPH_OR_PUNYCODE")
+            reasons.append("URL uses punycode or mixed-script homoglyph characters.")
+        if target.lower().endswith((".apk", ".xapk")):
+            score = max(score, 65)
+            matched_rules.append("APK_DOWNLOAD")
+            reasons.append("URL points directly to an Android APK package.")
+        if etld and etld not in OFFICIAL_ALLOWLIST:
+            sld_skel = normalizer.skeleton(etld.split(".")[0])
+            etld_skel = normalizer.skeleton(etld)
+            if any(
+                b in etld_skel or (len(b) >= 5 and 1 <= _damerau_levenshtein(sld_skel, b) <= 2)
+                for b in BRAND_STEMS
+            ) or any(p.search(target) for p in LOOKALIKE_PATTERNS):
+                score = max(score, 60)
+                matched_rules.append("BRAND_LOOKALIKE_DOMAIN")
+                reasons.append("Domain closely resembles a known banking or tech brand.")
+
+    clamped = max(0, min(100, score))
+    if any(h in matched_rules for h in ("WEB_RISK_HIT", "SAFE_BROWSING_V5_HIT", "URLHAUS_HIT")):
+        verdict = "BLOCKED"
+    elif clamped >= 25:
+        verdict = "SUSPICIOUS"
+    else:
+        verdict = "SAFE"
+
+    if not reasons:
+        reasons.append("No known threats found in local heuristics or configured threat feeds.")
+
+    return {
+        "verdict": verdict,
+        "score": clamped,
+        "reasons": list(dict.fromkeys(reasons)),
+        "matched_rules": list(dict.fromkeys(matched_rules)),
+        "resolved_url": resolved if resolved != url else None,
+        "checked_sources": intel.get("checked_sources", []),
+        "degraded": bool(intel.get("degraded", False)),
+    }
