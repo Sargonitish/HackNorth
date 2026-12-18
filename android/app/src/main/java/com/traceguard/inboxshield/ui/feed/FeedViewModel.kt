@@ -10,6 +10,7 @@ import com.traceguard.inboxshield.domain.model.RiskVerdict
 import com.traceguard.inboxshield.domain.usecase.AvailableUpdate
 import com.traceguard.inboxshield.domain.usecase.CheckAppUpdateUseCase
 import com.traceguard.inboxshield.domain.usecase.IngestMessageUseCase
+import com.traceguard.inboxshield.domain.usecase.SyncEmailUseCase
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -41,26 +42,35 @@ data class FeedUiState(
     val query: String = "",
     val groups: List<DayGroup> = emptyList(),
     val totalCount: Int = 0,
-    val availableUpdate: AvailableUpdate? = null
+    val availableUpdate: AvailableUpdate? = null,
+    val isSyncingGmail: Boolean = false,
+    val syncStatus: String? = null
 )
 
 @HiltViewModel
 class FeedViewModel @Inject constructor(
     private val repository: MessageRepository,
     private val ingestMessage: IngestMessageUseCase,
-    private val checkAppUpdate: CheckAppUpdateUseCase
+    private val checkAppUpdate: CheckAppUpdateUseCase,
+    private val syncEmail: SyncEmailUseCase
 ) : ViewModel() {
 
     private val filterFlow = MutableStateFlow(FeedFilter.ALL)
     private val queryFlow = MutableStateFlow("")
     private val updateFlow = MutableStateFlow<AvailableUpdate?>(null)
+    private val syncingFlow = MutableStateFlow(false)
+    private val syncStatusFlow = MutableStateFlow<String?>(null)
+
+    private val metaFlow = combine(updateFlow, syncingFlow, syncStatusFlow) { upd, syncing, status ->
+        Triple(upd, syncing, status)
+    }
 
     val uiState: StateFlow<FeedUiState> = combine(
         repository.observeActiveMessages(),
         filterFlow,
         queryFlow,
-        updateFlow
-    ) { messages, filter, query, availableUpdate ->
+        metaFlow
+    ) { messages, filter, query, (availableUpdate, isSyncing, syncStatus) ->
         val filtered = messages.filter { msg ->
             val matchesFilter = when (filter) {
                 FeedFilter.ALL -> true
@@ -83,7 +93,9 @@ class FeedViewModel @Inject constructor(
             query = query,
             groups = groupByDay(filtered),
             totalCount = messages.size,
-            availableUpdate = availableUpdate
+            availableUpdate = availableUpdate,
+            isSyncingGmail = isSyncing,
+            syncStatus = syncStatus
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), FeedUiState())
 
@@ -98,6 +110,22 @@ class FeedViewModel @Inject constructor(
 
     fun dismissUpdate() {
         updateFlow.value = null
+    }
+
+    fun syncGmailNow() {
+        if (syncingFlow.value) return
+        viewModelScope.launch {
+            syncingFlow.value = true
+            syncStatusFlow.value = "Syncing Gmail..."
+            try {
+                val count = syncEmail()
+                syncStatusFlow.value = "Synced $count new email(s)."
+            } catch (e: Exception) {
+                syncStatusFlow.value = "Gmail sync failed: ${e.message ?: "check connection"}"
+            } finally {
+                syncingFlow.value = false
+            }
+        }
     }
 
     fun setFilter(filter: FeedFilter) {

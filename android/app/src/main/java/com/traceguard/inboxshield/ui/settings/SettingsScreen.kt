@@ -1,6 +1,8 @@
 package com.traceguard.inboxshield.ui.settings
 
 import android.content.Intent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -38,6 +40,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.traceguard.inboxshield.capture.GmailAuthHelper
 import com.traceguard.inboxshield.ui.theme.ShieldColors
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -48,7 +51,23 @@ fun SettingsScreen(
     viewModel: SettingsViewModel = hiltViewModel()
 ) {
     val state by viewModel.settings.collectAsStateWithLifecycle()
+    val gmailStatus by viewModel.gmailStatus.collectAsStateWithLifecycle()
+    val gmailSyncing by viewModel.gmailSyncing.collectAsStateWithLifecycle()
     val context = LocalContext.current
+
+    var gmailEmail by remember { mutableStateOf(GmailAuthHelper.connectedEmail(context)) }
+    val gmailSignInLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        GmailAuthHelper.parseSignInResult(result.data)
+            .onSuccess { email ->
+                gmailEmail = email
+                viewModel.onGmailConnected(context)
+            }
+            .onFailure { err ->
+                viewModel.setGmailError(err.message ?: "Google Sign-In failed.")
+            }
+    }
 
     var urlDraft by remember(state.serverBaseUrl) { mutableStateOf(state.serverBaseUrl) }
     var keyDraft by remember(state.serverApiKey) { mutableStateOf(state.serverApiKey) }
@@ -70,6 +89,49 @@ fun SettingsScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            SettingsCard(title = "Gmail Read-Only Sync") {
+                Text(
+                    text = gmailEmail?.let { "Connected: $it" } ?: "Not connected",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                Text(
+                    text = "Uses Google Sign-In (gmail.readonly) to check incoming emails every 15 minutes or on demand.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = ShieldColors.InkMuted
+                )
+                if (!gmailStatus.isNullOrBlank()) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(gmailStatus.orEmpty(), style = MaterialTheme.typography.bodySmall, color = ShieldColors.InkSecondary)
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (gmailEmail == null) {
+                        Button(
+                            onClick = { gmailSignInLauncher.launch(GmailAuthHelper.buildSignInClient(context).signInIntent) },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Connect Gmail (Read-Only)")
+                        }
+                    } else {
+                        Button(
+                            onClick = viewModel::syncGmailNow,
+                            enabled = !gmailSyncing,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(if (gmailSyncing) "Syncing..." else "Sync Gmail Now")
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                viewModel.disconnectGmail(context)
+                                gmailEmail = null
+                            }
+                        ) {
+                            Text("Disconnect")
+                        }
+                    }
+                }
+            }
+
             SettingsCard(title = "Scanning Mode") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),

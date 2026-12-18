@@ -25,6 +25,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Phone
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -50,6 +51,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.traceguard.inboxshield.capture.GmailAuthHelper
 import com.traceguard.inboxshield.domain.model.Message
 import com.traceguard.inboxshield.domain.model.MessageSource
 import com.traceguard.inboxshield.domain.model.RiskVerdict
@@ -66,6 +68,7 @@ fun FeedScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val gmailConnected = GmailAuthHelper.connectedEmail(context) != null
 
     Scaffold(
         containerColor = ShieldColors.SurfaceWarm,
@@ -79,6 +82,16 @@ fun FeedScreen(
                             style = MaterialTheme.typography.bodySmall
                         )
                     }
+                },
+                actions = {
+                    if (gmailConnected) {
+                        IconButton(
+                            onClick = viewModel::syncGmailNow,
+                            enabled = !state.isSyncingGmail
+                        ) {
+                            Icon(Icons.Default.Refresh, contentDescription = "Sync Gmail")
+                        }
+                    }
                 }
             )
         }
@@ -88,6 +101,14 @@ fun FeedScreen(
                 .fillMaxSize()
                 .padding(padding)
         ) {
+            state.syncStatus?.let { status ->
+                Text(
+                    text = status,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = ShieldColors.InkSecondary,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                )
+            }
             state.availableUpdate?.let { update ->
                 Surface(
                     shape = RoundedCornerShape(12.dp),

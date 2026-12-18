@@ -1,7 +1,7 @@
 ﻿{
     "download_page_url":  "https://sargonitish.github.io/HackNorth/",
-    "release_notes":  "Inbox Shield v0.3.0: typosquatting, display-name spoof, TRAI/Digital Arrest/utility scam detection, and calibrated OTP scoring (100% F1 on 60-message benchmark).",
-    "version_code":  3,
+    "release_notes":  "Inbox Shield v0.4.0: Gmail OAuth connect/disconnect, on-demand sync in Feed \u0026 Settings, and clear OAuth error reporting.",
+    "version_code":  4,
     "apk_url":  "https://sargonitish.github.io/HackNorth/inbox-shield.apk",
-    "version_name":  "0.3.0"
+    "version_name":  "0.4.0"
 }

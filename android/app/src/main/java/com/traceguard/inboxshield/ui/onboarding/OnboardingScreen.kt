@@ -1,7 +1,6 @@
 package com.traceguard.inboxshield.ui.onboarding
 
 import android.Manifest
-import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -9,11 +8,8 @@ import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import com.google.android.gms.auth.api.signin.GoogleSignIn
-import com.google.android.gms.auth.api.signin.GoogleSignInOptions
-import com.google.android.gms.common.api.Scope
+import com.traceguard.inboxshield.capture.GmailAuthHelper
 import com.traceguard.inboxshield.capture.GmailSyncWorker
-import com.traceguard.inboxshield.domain.usecase.SyncEmailUseCase
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -56,7 +52,8 @@ fun OnboardingScreen(onContinueToFeed: () -> Unit) {
     var notificationGranted by remember { mutableStateOf(isNotificationAccessGranted(context)) }
     var postNotifGranted by remember { mutableStateOf(isPostNotificationsGranted(context)) }
     var smsGranted by remember { mutableStateOf(isSmsPermissionGranted(context)) }
-    var gmailAccountEmail by remember { mutableStateOf(connectedGmailEmail(context)) }
+    var gmailAccountEmail by remember { mutableStateOf(GmailAuthHelper.connectedEmail(context)) }
+    var gmailError by remember { mutableStateOf<String?>(null) }
 
     val postNotifLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -74,14 +71,16 @@ fun OnboardingScreen(onContinueToFeed: () -> Unit) {
     val gmailSignInLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
     ) { result ->
-        if (result.resultCode == Activity.RESULT_OK) {
-            val email = connectedGmailEmail(context)
-            gmailAccountEmail = email
-            if (email != null) {
+        GmailAuthHelper.parseSignInResult(result.data)
+            .onSuccess { email ->
+                gmailError = null
+                gmailAccountEmail = email
                 GmailSyncWorker.schedulePeriodic(context)
                 GmailSyncWorker.triggerOnce(context)
             }
-        }
+            .onFailure { err ->
+                gmailError = err.message
+            }
     }
 
     DisposableEffect(lifecycleOwner) {
@@ -159,16 +158,13 @@ fun OnboardingScreen(onContinueToFeed: () -> Unit) {
                 description = "Optionally connects with read-only Gmail access to scan incoming emails without scraping the Gmail app.",
                 statusText = gmailAccountEmail ?: "Not connected",
                 actionLabel = if (gmailAccountEmail != null) "Sync Gmail Now" else "Connect Gmail (Read-Only)",
+                errorText = gmailError,
                 onAction = {
                     if (gmailAccountEmail != null) {
                         GmailSyncWorker.triggerOnce(context)
                     } else {
-                        val gso = GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN)
-                            .requestEmail()
-                            .requestScopes(Scope(SyncEmailUseCase.GMAIL_READONLY_SCOPE))
-                            .build()
-                        val client = GoogleSignIn.getClient(context, gso)
-                        gmailSignInLauncher.launch(client.signInIntent)
+                        gmailError = null
+                        gmailSignInLauncher.launch(GmailAuthHelper.buildSignInClient(context).signInIntent)
                     }
                 }
             )
@@ -198,15 +194,13 @@ private fun isSmsPermissionGranted(context: Context): Boolean =
     ContextCompat.checkSelfPermission(context, Manifest.permission.RECEIVE_SMS) == PackageManager.PERMISSION_GRANTED &&
         ContextCompat.checkSelfPermission(context, Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED
 
-private fun connectedGmailEmail(context: Context): String? =
-    GoogleSignIn.getLastSignedInAccount(context)?.email
-
 @Composable
 private fun PermissionActionCard(
     title: String,
     description: String,
     statusText: String,
     actionLabel: String,
+    errorText: String? = null,
     onAction: () -> Unit
 ) {
     Surface(
@@ -226,6 +220,10 @@ private fun PermissionActionCard(
             }
             Spacer(modifier = Modifier.height(4.dp))
             Text(description, style = MaterialTheme.typography.bodySmall, color = ShieldColors.InkSecondary)
+            if (!errorText.isNullOrBlank()) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(errorText, style = MaterialTheme.typography.bodySmall, color = ShieldColors.BlockedFg)
+            }
             Spacer(modifier = Modifier.height(10.dp))
             OutlinedButton(onClick = onAction) {
                 Text(actionLabel)
